@@ -48,3 +48,7 @@ next-env.d.ts
 /mobile/dist/
 /mobile/ios/
 /mobile/android/
+
+# Database dumps and local credentials: real member data and passwords.
+*.dump
+*.local.txt

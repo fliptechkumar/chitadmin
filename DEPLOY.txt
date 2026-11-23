@@ -211,45 +211,27 @@ when it asks.
 
 Files used: deploy/setup-server.sh, deploy/update.sh, deploy/nginx.conf
 
-Michits Route Login
+------------------------------------------------------------
+8. ONE-OFF DATA FIX: PRIZED DUE AND AMOUNT  (Nov 2026)
+------------------------------------------------------------
 
-Route 1
-Username :michits01
-Password :Mik@2026
+Gives every prized seat its prized due and month, from the route sheets.
+The prize amount on Auctions -> Prized members is looked up from that due.
+data/ is not in git, so the file is copied up by hand. Safe to run twice.
 
-Route 2
-Username :michits02
-Password :Mik@2026
+On your Mac:
 
-Route 3
-Username :michits03
-Password :Mik@2026
+    cd ~/Documents/shadcn/admin
+    npx tsx scripts/backfill-prized-due.ts
+    scp data/prized-due.sql root@200.141.12.144:/tmp/
 
-Route 4
-Username :michits04
-Password :Mik@2026
+On the server, as root:
 
-Route 5
-Username :michits05
-Password :Mik@2026
+    sudo -u postgres psql -d chit_admin -f /tmp/prized-due.sql
+    rm /tmp/prized-due.sql
 
-Route 6
-Username :michits06
-Password :Mik@2026
+It ends by printing prized_without_due - this should be 0.
 
-Route 7
-Username :michits07
-Password :Mik@2026
 
-Route 8
-Username :michits08
-Password :Mik@2026
-
-Route 9
-Username :michits09
-Password :Mik@2026
-
-Route 10
-Username :michits10
-Password :Mik@2026
-
+Route app logins are kept in deploy/route-logins.local.txt on the Mac only
+(gitignored). Never put passwords in this file - it is committed to git.

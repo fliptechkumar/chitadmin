@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   Trophy,
+  Undo2,
   UserRoundPlus,
   Users,
   X,
@@ -19,9 +20,17 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
-import { SearchInput } from "@/components/ui/input"
+import { Field, Input, SearchInput } from "@/components/ui/input"
 import { SegmentedTabs } from "@/components/ui/tabs"
-import { Table, TableWrap, TBody, TD, TH, THead, TR } from "@/components/ui/table"
+import {
+  Table,
+  TableWrap,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from "@/components/ui/table"
 import type { AuctionDetail, HallSeat, Participant } from "@/lib/auction-types"
 import { formatDay, inr } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -29,8 +38,16 @@ import { cn } from "@/lib/utils"
 type Tab = "hall" | "members"
 
 const TABS = [
-  { id: "hall" as const, label: "Auction hall", icon: <Gavel className="h-3.5 w-3.5" /> },
-  { id: "members" as const, label: "Group members", icon: <Users className="h-3.5 w-3.5" /> },
+  {
+    id: "hall" as const,
+    label: "Auction hall",
+    icon: <Gavel className="h-3.5 w-3.5" />,
+  },
+  {
+    id: "members" as const,
+    label: "Group members",
+    icon: <Users className="h-3.5 w-3.5" />,
+  },
 ]
 
 /** The seat number, shown the same way wherever a member is listed. */
@@ -55,6 +72,7 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [marking, setMarking] = useState<HallSeat | null>(null)
 
   // A refresh re-renders the server page with fresh figures; adopt them rather
   // than sitting on the copy this component last fetched.
@@ -64,7 +82,12 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
     setDetail(initial)
   }
 
-  const open = detail.status === "scheduled"
+  // The hall takes bidders until someone has taken the pot, whether marked
+  // here or carried over as prized from the old register.
+  const open = detail.status === "scheduled" && detail.winners.length === 0
+  // Prizing is recorded on any round that was not called off — including one
+  // already held, where the office is entering the result after the fact.
+  const canPrize = detail.status !== "cancelled"
   const seatedIds = useMemo(
     () => new Set(detail.hall.map((s) => s.ticketId)),
     [detail.hall]
@@ -82,7 +105,9 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
         const payload = (await response.json().catch(() => null)) as {
           errors?: Record<string, string>
         } | null
-        setError(Object.values(payload?.errors ?? {})[0] ?? "That did not go through.")
+        setError(
+          Object.values(payload?.errors ?? {})[0] ?? "That did not go through."
+        )
         return false
       }
 
@@ -112,10 +137,24 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
     void send(`${base}/hall/${entry.entryId}`, { method: "DELETE" })
   }
 
+  async function setPrized(
+    entry: HallSeat,
+    prized: boolean,
+    prizeAmount?: number | null
+  ) {
+    const ok = await send(`${base}/hall/${entry.entryId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prized, prizeAmount }),
+    })
+    if (ok) setMarking(null)
+    return ok
+  }
+
   return (
     <div className="space-y-4">
       {error && (
-        <p className="animate-scale-in flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger-soft-foreground">
+        <p className="flex animate-scale-in items-center gap-2 rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger-soft-foreground">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </p>
@@ -125,7 +164,10 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
         <SegmentedTabs items={TABS} value={tab} onChange={setTab} />
 
         {open && (
-          <Button onClick={() => setAdding(true)} disabled={unassigned.length === 0}>
+          <Button
+            onClick={() => setAdding(true)}
+            disabled={unassigned.length === 0}
+          >
             <UserRoundPlus className="h-4 w-4" />
             Add customer to hall
           </Button>
@@ -140,10 +182,15 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {detail.hall.length === 0
                   ? "No customer assigned to this month yet."
-                  : `${detail.hall.length} of ${detail.eligible.length} eligible members assigned`}
+                  : `${detail.hall.length} ${detail.hall.length === 1 ? "member" : "members"} in the hall` +
+                    (detail.winners.length
+                      ? ` · ${detail.winners.length} prized`
+                      : "")}
               </p>
             </div>
-            {busy && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />}
+            {busy && (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+            )}
           </CardHeader>
 
           {detail.hall.length === 0 ? (
@@ -157,7 +204,10 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
               }
               action={
                 open && (
-                  <Button onClick={() => setAdding(true)} disabled={unassigned.length === 0}>
+                  <Button
+                    onClick={() => setAdding(true)}
+                    disabled={unassigned.length === 0}
+                  >
                     <Plus className="h-4 w-4" />
                     Add customer to hall
                   </Button>
@@ -174,6 +224,7 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
                     <TH>Member ID</TH>
                     <TH>Mobile</TH>
                     <TH>Assigned</TH>
+                    <TH className="text-right">Prize amount</TH>
                     <TH className="text-right">Actions</TH>
                   </tr>
                 </THead>
@@ -196,7 +247,7 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
                           {entry.isWinner && (
                             <Badge tone="success">
                               <Trophy className="h-3 w-3" />
-                              Winner
+                              Prized
                             </Badge>
                           )}
                         </span>
@@ -208,9 +259,56 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
                         {formatDay(entry.addedAt.slice(0, 10))}
                       </TD>
 
+                      <TD className="tnum text-right whitespace-nowrap">
+                        {entry.prizeAmount !== null ? (
+                          <span className="font-medium">
+                            {inr(entry.prizeAmount)}
+                          </span>
+                        ) : entry.isWinner ? (
+                          <span className="text-xs text-muted-foreground">
+                            Not entered
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TD>
+
                       <TD>
                         <div className="flex items-center justify-end gap-1">
-                          {open && (
+                          {canPrize && !entry.isWinner && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              disabled={busy}
+                              onClick={() => setMarking(entry)}
+                            >
+                              <Trophy className="h-3.5 w-3.5" />
+                              Mark prized
+                            </Button>
+                          )}
+                          {canPrize && entry.prizedHere && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                disabled={busy}
+                                onClick={() => setMarking(entry)}
+                              >
+                                Edit amount
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={`Undo prized for ${entry.name}`}
+                                title="Undo prized"
+                                disabled={busy}
+                                onClick={() => void setPrized(entry, false)}
+                              >
+                                <Undo2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </>
+                          )}
+                          {open && !entry.isWinner && (
                             <Button
                               variant="ghost"
                               size="icon-xs"
@@ -241,6 +339,17 @@ export default function AuctionRoom({ initial }: { initial: AuctionDetail }) {
       )}
 
       <WinnerPanel detail={detail} />
+
+      <MarkPrizedModal
+        entry={marking}
+        scheduledPrize={detail.scheduledPrize}
+        groupValue={detail.groupValue}
+        installmentNo={detail.installmentNo}
+        busy={busy}
+        error={error}
+        onClose={() => setMarking(null)}
+        onSave={(amount) => void setPrized(marking!, true, amount)}
+      />
 
       <AddCustomerModal
         open={adding}
@@ -291,7 +400,9 @@ function GroupMembers({
               >
                 <SeatNo no={member.ticketNo} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{member.name}</span>
+                  <span className="block truncate text-sm font-medium">
+                    {member.name}
+                  </span>
                   <span className="tnum block truncate text-xs text-muted-foreground">
                     {member.code} · {member.mobile}
                   </span>
@@ -337,7 +448,9 @@ function GroupMembers({
                 className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-muted-foreground"
               >
                 <SeatNo no={member.ticketNo} />
-                <span className="min-w-0 flex-1 truncate text-sm">{member.name}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  {member.name}
+                </span>
                 <span className="tnum shrink-0 text-xs">
                   {member.wonRound !== null
                     ? `won due ${member.wonRound}${member.prizedOn ? ` · ${formatDay(member.prizedOn)}` : ""}`
@@ -356,68 +469,194 @@ function GroupMembers({
 
 /** The result of the round — the register's answer to "who took this month". */
 function WinnerPanel({ detail }: { detail: AuctionDetail }) {
-  const winner = detail.winner
+  const winners = detail.winners
+  // The round's own figures exist only for auctions settled on the Auction row.
+  const roundFigures =
+    detail.prizeAmount > 0 || detail.discount > 0 || detail.dividend > 0
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Winner list · due {detail.installmentNo}</CardTitle>
-        {winner && (
+        {winners.length > 0 && (
           <Badge tone="success" dot>
-            held
+            {winners.length} prized
           </Badge>
         )}
       </CardHeader>
 
-      {!winner ? (
+      {winners.length === 0 ? (
         <EmptyState
           icon={<Trophy className="h-5 w-5" />}
           title={`No winners found for due no ${detail.installmentNo}`}
           description={
             detail.status === "cancelled"
               ? "This round was cancelled, so no pot was taken."
-              : "The round is still to be held."
+              : "Add the bidders to the hall, then use Mark prized on whoever takes the pot."
           }
         />
       ) : (
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success bg-success-soft px-3 py-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground">
-              <Trophy className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-success-soft-foreground">
-                {winner.name}
-              </span>
-              <span className="tnum block truncate text-xs text-success-soft-foreground/80">
-                Ticket {winner.ticketNo} · {winner.code} · {winner.mobile}
-              </span>
-            </span>
-            <Button variant="outline" size="sm" asChild>
-              <Link href={`/home/dues/${winner.ticketId}`}>Open statement</Link>
-            </Button>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              { label: "Prized amount", value: inr(detail.prizeAmount) },
-              { label: "Discount", value: inr(detail.discount) },
-              { label: "Dividend a member", value: inr(detail.dividend) },
-            ].map((figure) => (
+          <div className="space-y-2">
+            {winners.map((winner) => (
               <div
-                key={figure.label}
-                className="rounded-lg border border-border bg-surface-2 px-3 py-2.5"
+                key={winner.ticketId}
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-success bg-success-soft px-3 py-2.5"
               >
-                <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {figure.label}
-                </p>
-                <p className="tnum mt-0.5 text-sm font-semibold">{figure.value}</p>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground">
+                  <Trophy className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-success-soft-foreground">
+                    {winner.name}
+                  </span>
+                  <span className="tnum block truncate text-xs text-success-soft-foreground/80">
+                    Ticket {winner.ticketNo} · {winner.code} · {winner.mobile}
+                  </span>
+                </span>
+                <span className="tnum text-right text-sm font-semibold text-success-soft-foreground">
+                  {winner.prizeAmount !== null
+                    ? inr(winner.prizeAmount)
+                    : "Amount not entered"}
+                </span>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={`/home/dues/${winner.ticketId}`}>
+                    Open statement
+                  </Link>
+                </Button>
               </div>
             ))}
           </div>
+
+          {roundFigures && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                { label: "Prized amount", value: inr(detail.prizeAmount) },
+                { label: "Discount", value: inr(detail.discount) },
+                { label: "Dividend a member", value: inr(detail.dividend) },
+              ].map((figure) => (
+                <div
+                  key={figure.label}
+                  className="rounded-lg border border-border bg-surface-2 px-3 py-2.5"
+                >
+                  <p className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
+                    {figure.label}
+                  </p>
+                  <p className="tnum mt-0.5 text-sm font-semibold">
+                    {figure.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       )}
     </Card>
+  )
+}
+
+/** Records who took the pot from the hall, and what they took. */
+function MarkPrizedModal({
+  entry,
+  scheduledPrize,
+  groupValue,
+  installmentNo,
+  busy,
+  error,
+  onClose,
+  onSave,
+}: {
+  entry: HallSeat | null
+  scheduledPrize: number | null
+  groupValue: number
+  installmentNo: number
+  busy: boolean
+  error: string
+  onClose: () => void
+  onSave: (amount: number | null) => void
+}) {
+  const [amount, setAmount] = useState("")
+  const [loadedFor, setLoadedFor] = useState<number | null>(null)
+
+  // Fill the box on open: their amount when editing, else the scheduled payout.
+  const key = entry?.entryId ?? null
+  if (key !== loadedFor) {
+    setLoadedFor(key)
+    const start = entry?.prizeAmount ?? scheduledPrize
+    setAmount(start ? String(start) : "")
+  }
+
+  const value = amount.trim() === "" ? null : Number(amount)
+  const invalid =
+    value !== null &&
+    (!Number.isInteger(value) || value <= 0 || value > groupValue)
+
+  return (
+    <Modal
+      open={entry !== null}
+      size="sm"
+      onClose={() => !busy && onClose()}
+      title={entry?.prizedHere ? "Edit prize amount" : "Mark prized"}
+      description={
+        entry
+          ? `${entry.name} · Ticket ${entry.ticketNo} · due ${installmentNo}`
+          : undefined
+      }
+      footer={
+        <>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => onSave(value)}
+            disabled={busy || invalid}
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trophy className="h-3.5 w-3.5" />
+            )}
+            {entry?.prizedHere ? "Save amount" : "Mark prized"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field
+          label="Prize amount (₹)"
+          error={
+            invalid ? `Enter whole rupees, up to ${inr(groupValue)}` : undefined
+          }
+          hint={
+            scheduledPrize
+              ? `Chit interval payout for due ${installmentNo}: ${inr(scheduledPrize)}`
+              : "Leave blank if not known yet"
+          }
+        >
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={groupValue}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            autoFocus
+          />
+        </Field>
+        {!entry?.prizedHere && (
+          <p className="text-xs text-muted-foreground">
+            They move to Prized members with due {installmentNo}, and can no
+            longer bid in later rounds.
+          </p>
+        )}
+        {error && entry && (
+          <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger-soft-foreground">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
   )
 }
 
@@ -498,7 +737,9 @@ function AddCustomerModal({
                 >
                   <SeatNo no={member.ticketNo} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{member.name}</span>
+                    <span className="block truncate text-sm font-medium">
+                      {member.name}
+                    </span>
                     <span className="tnum block truncate text-xs text-muted-foreground">
                       {member.code} · {member.mobile}
                     </span>

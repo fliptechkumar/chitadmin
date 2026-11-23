@@ -83,6 +83,9 @@ const SEAT_SELECT = {
   ticketNo: true,
   routeId: true,
   isPrized: true,
+  prizedDue: true,
+  prizedOn: true,
+  prizedAmount: true,
   applicant: {
     select: {
       applicantCode: true,
@@ -262,13 +265,21 @@ export async function routeMemberDetail(routeId: number | null, ticketId: number
         .join(", "),
       introducer: a.introducerName ?? "",
     },
+    // The held auction's figures, else what the seat was marked prized with
+    // from an auction hall.
     prize: prize
       ? {
           installmentNo: prize.installmentNo,
           amount: prize.prizeAmount,
           date: prize.auctionDate.toISOString(),
         }
-      : null,
+      : seat.isPrized && seat.prizedDue !== null && seat.prizedAmount !== null && seat.prizedOn
+        ? {
+            installmentNo: seat.prizedDue,
+            amount: seat.prizedAmount,
+            date: seat.prizedOn.toISOString(),
+          }
+        : null,
     records: records.map((r) => {
       // A month is due from the 1st of the month it falls in and overdue the
       // day after its due date; later months are upcoming, or paid in advance.

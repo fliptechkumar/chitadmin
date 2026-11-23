@@ -559,7 +559,7 @@ async function main() {
         // silently adding a seat would paper over it.
         const seat = await tx.chitTicket.findUnique({
           where: { groupId_ticketNo: { groupId, ticketNo: row.ticketNo } },
-          select: { id: true, isCompany: true },
+          select: { id: true, isCompany: true, prizedAuctionId: true },
         })
         if (!seat) {
           report.skipped.push({ row, why: `${row.group} has no seat ${row.ticketNo}` })
@@ -567,6 +567,21 @@ async function main() {
         }
         if (seat.isCompany) {
           report.skipped.push({ row, why: `${row.group} seat ${row.ticketNo} is the company seat` })
+          continue
+        }
+
+        // A seat marked prized from an auction hall here keeps that record: the
+        // sheet may predate the auction.
+        if (seat.prizedAuctionId !== null) {
+          await tx.chitTicket.update({
+            where: { id: seat.id },
+            data: {
+              applicantId: applicant.id,
+              routeId: routeIdByCode.get(row.routeCode) ?? null,
+              status: "active",
+            },
+          })
+          report.seated++
           continue
         }
 

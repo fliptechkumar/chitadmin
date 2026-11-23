@@ -57,6 +57,8 @@ type Plan = {
   groupId: number
   routeId: number | null
   seatChanged: boolean
+  /** Prized after this upload: the sheet's flag, or a win marked in an auction hall. */
+  isPrized: boolean
   /** Other seats in the same group this member held and is leaving. */
   vacate: number[]
 }
@@ -137,6 +139,7 @@ export async function importMembers(
       applicantId: true,
       routeId: true,
       isPrized: true,
+      prizedAuctionId: true,
     },
   })
   const seatByKey = new Map(tickets.map((t) => [`${t.groupId}#${t.ticketNo}`, t]))
@@ -189,11 +192,14 @@ export async function importMembers(
       )
 
     const routeId = routeIdByCode.get(row.routeCode) ?? null
+    // A seat marked prized from an auction hall here stays prized: the sheet
+    // may predate that auction.
+    const isPrized = row.isPrized || seat.prizedAuctionId !== null
     const seatChanged =
       !existing ||
       seat.applicantId !== existing.id ||
       seat.routeId !== routeId ||
-      seat.isPrized !== row.isPrized
+      seat.isPrized !== isPrized
 
     const vacate = existing
       ? tickets
@@ -219,6 +225,7 @@ export async function importMembers(
       groupId,
       routeId,
       seatChanged,
+      isPrized,
       vacate,
     })
   }
@@ -261,7 +268,7 @@ export async function importMembers(
             data: {
               applicantId,
               routeId: plan.routeId,
-              isPrized: plan.row.isPrized,
+              isPrized: plan.isPrized,
               status: "active",
               assignedAt: new Date(),
             },

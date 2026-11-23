@@ -16,7 +16,8 @@ const ADMIN_ROLES = ["SUPER_ADMIN", "CHIT_ADMIN"] as const
  * auction names it the winner or when the seat is flagged prized, which is how
  * members carried over from the old register arrive. Filters: ?branch, ?groupId.
  *
- * The prize amount is the held auction's when there is one. Carried-over seats
+ * The prize amount is the one entered when the seat was marked prized from an
+ * auction hall, else the held auction's when there is one. Carried-over seats
  * have no auction figures, so they show the payout their plan's chit interval
  * schedules for the due they won — the group's scheme and length pick the
  * interval, as they do everywhere else.
@@ -46,6 +47,8 @@ export async function GET(request: Request) {
       ticketNo: true,
       prizedOn: true,
       prizedDue: true,
+      prizedAmount: true,
+      prizedAuctionId: true,
       group: {
         select: {
           id: true,
@@ -85,7 +88,9 @@ export async function GET(request: Request) {
       ? payoutFor.get(`${t.group.percentage}#${t.group.totalTickets}`)?.get(due) ?? 0
       : 0
     const prize =
-      win && win.prizeAmount > 0
+      t.prizedAmount !== null && t.prizedAmount > 0
+        ? { amount: t.prizedAmount, source: "hall" as const }
+        : win && win.prizeAmount > 0
         ? { amount: win.prizeAmount, source: "auction" as const }
         : scheduled > 0
           ? { amount: scheduled, source: "interval" as const }
@@ -104,7 +109,7 @@ export async function GET(request: Request) {
         : "",
       mobile: t.applicant?.mobile ?? "",
       wonRound: due,
-      viaAuction: Boolean(win),
+      viaAuction: Boolean(win) || t.prizedAuctionId !== null,
       prizedOn: on ? istDay(on) : null,
       prizeAmount: prize.amount,
       prizeSource: prize.source,

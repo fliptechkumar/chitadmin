@@ -32,7 +32,12 @@ export type HallSeat = {
   name: string
   mobile: string
   addedAt: string
+  /** Named the winner on the auction row, or marked prized from this hall. */
   isWinner: boolean
+  /** Marked prized from this round's hall, so it can be taken back here. */
+  prizedHere: boolean
+  /** What they took, when marked prized here with an amount. */
+  prizeAmount: number | null
 }
 
 export type AuctionStatus = "scheduled" | "completed" | "cancelled"
@@ -54,7 +59,10 @@ export type AuctionDetail = {
   prizeAmount: number
   discount: number
   dividend: number
-  winner: HallSeat | null
+  /** Everyone who took the pot this round. Usually one; some rounds prize two. */
+  winners: HallSeat[]
+  /** The chit interval's payout for this due, offered as the default prize. */
+  scheduledPrize: number | null
   hall: HallSeat[]
   /** Seats that may still bid, and those that have taken the pot. */
   eligible: Participant[]
@@ -75,15 +83,15 @@ export type PrizedRecord = {
   mobile: string
   /** The round (due no) the seat was prized in, when known. */
   wonRound: number | null
-  /** True when an auction held in this system names the seat the winner. */
+  /** True when the seat won an auction held in this system (hall or winner). */
   viaAuction: boolean
   /** yyyy-mm-dd (IST) the seat was prized, when known. */
   prizedOn: string | null
   /**
-   * What the winner took: the auction's own figure when one was held here,
-   * otherwise the payout the group's chit interval schedules for that due.
+   * What the winner took: the figure entered when they were marked prized,
+   * else the auction's own, else the payout the chit interval schedules.
    */
   prizeAmount: number | null
   /** Where prizeAmount came from, so the list can say when it is scheduled. */
-  prizeSource: "auction" | "interval" | null
+  prizeSource: "hall" | "auction" | "interval" | null
 }

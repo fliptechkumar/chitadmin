@@ -49,11 +49,17 @@ function Figure({
         {icon}
       </span>
       <span className="min-w-0">
-        <span className="block text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="block text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
           {label}
         </span>
-        <span className="tnum block truncate text-sm font-semibold">{value}</span>
-        {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+        <span className="tnum block truncate text-sm font-semibold">
+          {value}
+        </span>
+        {sub && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {sub}
+          </span>
+        )}
       </span>
     </Card>
   )
@@ -72,7 +78,19 @@ export default async function AuctionDetailPage({ params }: Params) {
   // would wrongly imply the round does not exist.
   if (!canAccessBranch(user, detail.branch)) redirect("/home/auctions")
 
-  const held = detail.status === "completed"
+  // Held once anyone has taken the pot — including members carried over as
+  // prized from the old register, whose rounds were never closed off here.
+  const held = detail.status === "completed" || detail.winners.length > 0
+  // Only rounds settled on the Auction row carry discount and dividend.
+  const settledHere = detail.prizeAmount > 0
+  // Each winner takes the full payout — never a share — so the figure is the
+  // amount a winner takes, and the total only when their amounts differ.
+  const amounts = detail.winners.map((w) => w.prizeAmount ?? 0)
+  const winnersTotal = amounts.reduce((s, n) => s + n, 0)
+  const sameForAll =
+    amounts.length > 0 && amounts.every((n) => n === amounts[0])
+  const perWinner = sameForAll ? amounts[0] : 0
+  const statusLabel = held ? "completed" : detail.status
 
   return (
     <div className="space-y-5">
@@ -82,11 +100,13 @@ export default async function AuctionDetailPage({ params }: Params) {
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg font-semibold tracking-tight">{detail.group}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">
+              {detail.group}
+            </h2>
             <Badge tone="brand" size="md">
               Due {detail.installmentNo}
             </Badge>
-            <Badge tone={STATUS_TONE[detail.status] ?? "neutral"} dot>
+            <Badge tone={STATUS_TONE[statusLabel] ?? "neutral"} dot>
               {held ? "held" : detail.status}
             </Badge>
           </div>
@@ -120,19 +140,39 @@ export default async function AuctionDetailPage({ params }: Params) {
         <Figure
           icon={<Trophy className="h-4 w-4" />}
           label="Prized amount"
-          value={held ? inr(detail.prizeAmount) : "Not yet held"}
-          sub={held ? `after ${inr(detail.discount)} discount` : "settled on auction day"}
+          value={
+            !held
+              ? "Not yet held"
+              : settledHere
+                ? inr(detail.prizeAmount)
+                : perWinner > 0
+                  ? inr(perWinner)
+                  : winnersTotal > 0
+                    ? inr(winnersTotal)
+                    : "Not entered"
+          }
+          sub={
+            !held
+              ? "settled on auction day"
+              : settledHere
+                ? `after ${inr(detail.discount)} discount`
+                : detail.winners.length === 1
+                  ? "1 winner this due"
+                  : `${perWinner > 0 ? "each" : "total"} · ${detail.winners.length} winners this due`
+          }
         />
         <Figure
           icon={<Coins className="h-4 w-4" />}
           label="Dividend a member"
-          value={held ? inr(detail.dividend) : "—"}
+          value={settledHere ? inr(detail.dividend) : "—"}
           sub={
-            held
+            settledHere
               ? `instalment ${detail.installmentNo} costs ${inr(
                   Math.max(0, detail.subscription - detail.dividend)
                 )}`
-              : "follows the discount bid"
+              : held
+                ? "not recorded for this round"
+                : "follows the discount bid"
           }
         />
         <Figure

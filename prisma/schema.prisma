@@ -259,6 +259,9 @@ model Auction {
 
   /// Who turned up to bid this round.
   hall          AuctionHallEntry[]
+  /// Seats marked prized from this round's hall. A round can prize more than
+  /// one seat, which the single winnerTicketId cannot hold.
+  prizedSeats   ChitTicket[]  @relation("PrizedInHall")
 
   @@unique([groupId, installmentNo])
   /// A seat takes the pot once and once only. Postgres treats NULLs as
@@ -527,6 +530,13 @@ model ChitTicket {
   /// the winner on the Auction row; this carries it for seats imported as
   /// prized, whose winning round predates the system.
   prizedDue  Int?
+  /// What the seat took when it was marked prized from an auction hall here.
+  /// Null for carried-over seats, whose figure comes from the chit interval.
+  prizedAmount Int?
+  /// The round whose hall the seat was marked prized in. Set only by the
+  /// auction desk, so it tells hall winners apart from imported prized seats.
+  prizedAuctionId Int?
+  prizedAuction   Auction?  @relation("PrizedInHall", fields: [prizedAuctionId], references: [id], onDelete: SetNull)
 
   dues       TicketDue[]
   collections Collection[]
@@ -535,6 +545,7 @@ model ChitTicket {
 
   @@unique([groupId, ticketNo])
   @@index([applicantId])
+  @@index([prizedAuctionId])
 }
 
 enum IntervalStatus {
