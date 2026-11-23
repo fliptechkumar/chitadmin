@@ -705,7 +705,7 @@ function AddCustomerModal({
       onClose={onClose}
       title="Add customer to auction hall"
       description="Members of this group who have not yet taken the pot."
-      size="md"
+      size="xl"
       footer={
         <Button variant="outline" onClick={onClose}>
           Done
@@ -720,9 +720,9 @@ function AddCustomerModal({
           autoFocus
         />
 
-        <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1">
+        <div className="grid max-h-[60svh] min-h-64 content-start gap-1 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1.5 sm:grid-cols-2">
           {shown.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
+            <p className="py-8 text-center text-sm text-muted-foreground sm:col-span-2">
               {members.length === 0
                 ? "Every member of this group has already taken the pot."
                 : "No member matches that search."}
@@ -733,7 +733,7 @@ function AddCustomerModal({
               return (
                 <div
                   key={member.ticketId}
-                  className="flex items-center gap-3 rounded-lg px-3 py-2"
+                  className="flex items-center gap-3 rounded-lg border border-transparent bg-card px-3 py-2 transition-colors hover:border-border"
                 >
                   <SeatNo no={member.ticketNo} />
                   <span className="min-w-0 flex-1">

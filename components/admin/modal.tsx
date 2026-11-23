@@ -13,13 +13,14 @@ type ModalProps = {
   onClose: () => void
   children: React.ReactNode
   footer?: React.ReactNode
-  size?: "sm" | "md" | "lg"
+  size?: "sm" | "md" | "lg" | "xl"
 }
 
 const SIZES = {
   sm: "max-w-md",
   md: "max-w-lg",
   lg: "max-w-2xl",
+  xl: "max-w-4xl",
 } as const
 
 /** Must match the exit animation length declared in globals.css. */
