@@ -3,6 +3,7 @@ import {
   BarChart2,
   ClipboardList,
   Briefcase,
+  Cake,
   CalendarClock,
   Gavel,
   LayoutDashboard,
@@ -93,6 +94,13 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/home/collections",
         icon: Receipt,
         hint: "Receipts, penalties and payment modes",
+        roles: ADMINS,
+      },
+      {
+        label: "Birthdays",
+        href: "/home/birthdays",
+        icon: Cake,
+        hint: "Today's birthday wishes on WhatsApp, and dates of birth",
         roles: ADMINS,
       },
       {

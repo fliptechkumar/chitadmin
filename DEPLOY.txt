@@ -235,3 +235,11 @@ It ends by printing prized_without_due - this should be 0.
 
 Route app logins are kept in deploy/route-logins.local.txt on the Mac only
 (gitignored). Never put passwords in this file - it is committed to git.
+
+------------------------------------------------------------
+9. RESTART MOOVAR  (if it stops working)
+------------------------------------------------------------    
+
+systemctl stop moovar
+systemctl start moovar
+systemctl status moovar

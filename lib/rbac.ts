@@ -50,6 +50,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
   { prefix: "/api/dues", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
   { prefix: "/api/auctions", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
   { prefix: "/api/employees", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
+  { prefix: "/api/birthdays", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
   { prefix: "/api/collections", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
   { prefix: "/api/reports", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
   { prefix: "/api/collection-records", roles: ["SUPER_ADMIN", "CHIT_ADMIN"] },
