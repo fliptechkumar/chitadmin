@@ -75,7 +75,8 @@ export default function GroupsPage() {
   const [page, setPage] = useState(1)
   const [rowsPerPage, setRows] = useState(10)
   const [sort, setSort] = useState<SortKey>("id")
-  const [dir, setDir] = useState<SortDir>("asc")
+  // Newest group (highest #) first by default.
+  const [dir, setDir] = useState<SortDir>("desc")
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<ChitGroup | null>(null)
@@ -135,11 +136,14 @@ export default function GroupsPage() {
   }
 
   function handleSaved(saved: ChitGroup) {
+    const isNew = !groups.some((r) => r.id === saved.id)
     setGroups((rows) =>
       rows.some((r) => r.id === saved.id)
         ? rows.map((r) => (r.id === saved.id ? saved : r))
-        : [...rows, saved]
+        : [saved, ...rows]
     )
+    // A new group lands at the top; show page 1 so it is in view.
+    if (isNew) setPage(1)
     setFormOpen(false)
     setEditing(null)
   }
@@ -489,6 +493,7 @@ export default function GroupsPage() {
         open={formOpen}
         group={editing}
         branches={branches}
+        defaultBranch={branch}
         onClose={() => {
           setFormOpen(false)
           setEditing(null)
