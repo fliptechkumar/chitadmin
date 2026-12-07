@@ -11,8 +11,15 @@ const ADMIN_ROLES = ["SUPER_ADMIN", "CHIT_ADMIN"] as const
  * Applicants who can take a seat, for the assign dialog.
  *
  * Filtered to one branch (`?branch=`) because a seat belongs to its group's
- * branch. Rejected applicants are excluded, and so are any already holding a
- * seat in the group being filled (`?excludeGroupId=`) — they cannot take two.
+ * branch. Only pending and approved applicants are offered, and never anyone
+ * already holding a seat in any group: the list is for people still waiting.
+ *
+ * With `?excludeGroupId=` (the group being filled), only applicants who
+ * enrolled for that group's chit value are offered — a ₹1L group is filled
+ * from ₹1L applicants, not ₹5L ones.
+ *
+ * The seat check backs up the status one: a seat is the real test, in case a
+ * status was never moved on when someone was seated.
  */
 export async function GET(request: Request) {
   const auth = await authorizeApi(ADMIN_ROLES)
@@ -23,22 +30,21 @@ export async function GET(request: Request) {
   const branch = url.searchParams.get("branch")?.trim()
   const excludeGroupId = Number(url.searchParams.get("excludeGroupId"))
 
-  const seated = Number.isInteger(excludeGroupId)
-    ? await prisma.chitTicket.findMany({
-        where: { groupId: excludeGroupId, applicantId: { not: null } },
-        select: { applicantId: true },
-      })
-    : []
-
-  const takenIds = seated
-    .map((t) => t.applicantId)
-    .filter((id): id is number => id !== null)
+  const group =
+    Number.isInteger(excludeGroupId) && excludeGroupId > 0
+      ? await prisma.chitGroup.findUnique({
+          where: { id: excludeGroupId },
+          select: { amount: true },
+        })
+      : null
 
   const where: Prisma.ApplicantWhereInput = {
     ...branchScope(auth.user, "branch"),
     ...(branch ? { branch } : {}),
-    status: { not: "rejected" },
-    ...(takenIds.length > 0 ? { id: { notIn: takenIds } } : {}),
+    // Only people still waiting for a seat: allocated and rejected are out.
+    status: { in: ["pending", "approved"] },
+    tickets: { none: {} },
+    ...(group ? { chitValue: group.amount } : {}),
     ...(q
       ? {
           OR: [

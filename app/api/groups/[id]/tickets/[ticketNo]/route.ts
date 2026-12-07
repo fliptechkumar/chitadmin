@@ -187,6 +187,19 @@ export async function PATCH(request: Request, { params }: Context) {
       })
     }
 
+    // Whoever left the seat goes back to waiting if it was their only one,
+    // so they show up again for the next seat instead of reading "allocated".
+    const previousId = ticket.applicantId
+    if (data.applicantId !== undefined && previousId && previousId !== data.applicantId) {
+      const stillSeated = await tx.chitTicket.count({ where: { applicantId: previousId } })
+      if (stillSeated === 0) {
+        await tx.applicant.updateMany({
+          where: { id: previousId, status: "allocated" },
+          data: { status: "approved" },
+        })
+      }
+    }
+
     if (data.applicantId !== undefined) await syncGroupCounts(tx, groupId)
 
     return row

@@ -261,9 +261,12 @@ export default function AssignTicketModal({
                 ) : applicants.length === 0 ? (
                   <p className="flex flex-col items-center gap-1.5 py-8 text-center text-sm text-muted-foreground">
                     <Search className="h-4 w-4" />
-                    No applicants available in {branch}
+                    {query.trim()
+                      ? `No waiting applicant matches “${query.trim()}”`
+                      : `No applicants waiting in ${branch}`}
                     <span className="text-xs">
-                      Everyone here may already hold a seat in this group.
+                      Only pending or approved {branch} applicants enrolled for this chit
+                      value, without a seat, are listed.
                     </span>
                   </p>
                 ) : (

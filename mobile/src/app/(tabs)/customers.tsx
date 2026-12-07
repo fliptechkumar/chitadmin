@@ -7,6 +7,7 @@ import { useApi } from '@/api/useApi'
 import { useOverlay } from '@/components/overlays'
 import { Button, Chip, EmptyState, ErrorState, IconButton, LargeHeader, SearchBar, SkeletonCards, Txt } from '@/components/ui'
 import { CollectSheet } from '@/features/CollectSheet'
+import { DateFilterSheet, dateFilterLabel, matchesDate, type DateFilter } from '@/features/DateFilterSheet'
 import { MemberCard } from '@/features/MemberCard'
 import { inr } from '@/lib/format'
 import { useTheme } from '@/theme/theme'
@@ -35,6 +36,8 @@ export default function Customers() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [group, setGroup] = useState<string>('all')
+  const [dateFilter, setDateFilter] = useState<DateFilter>(null)
+  const [pickingDate, setPickingDate] = useState(false)
   const [collecting, setCollecting] = useState<Member | null>(null)
 
   // Home's tiles open this tab with a filter.
@@ -45,20 +48,26 @@ export default function Customers() {
     if (f && FILTERS.some(([k]) => k === f)) {
       setFilter(f)
       setGroup('all')
+      setDateFilter(null)
       setQ('')
     }
   }
 
   const members = useMemo(() => data ?? [], [data])
   const inGroup = useMemo(() => (group === 'all' ? members : members.filter((m) => m.group === group)), [members, group])
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k]) => [k, inGroup.filter((m) => matches(m, k)).length])), [inGroup])
+  // The date filter narrows the group before the status chips count it, so
+  // their numbers stay true to what tapping them would show.
+  const inScope = useMemo(() => inGroup.filter((m) => matchesDate(m.nextDueDate, dateFilter)), [inGroup, dateFilter])
+  // What the calendar marks: everyone the group filter leaves who owes a month.
+  const dueDates = useMemo(() => inGroup.flatMap((m) => (m.nextDueDate ? [m.nextDueDate] : [])), [inGroup])
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k]) => [k, inScope.filter((m) => matches(m, k)).length])), [inScope])
 
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase()
-    return inGroup.filter(
+    return inScope.filter(
       (m) => matches(m, filter) && (!ql || `${m.name} ${m.mobile} ${m.accountNo} ${m.area} ${m.group} ${m.ticketNo}`.toLowerCase().includes(ql)),
     )
-  }, [inGroup, filter, q])
+  }, [inScope, filter, q])
 
   const groups = useMemo(() => {
     const map = new Map<string, number>()
@@ -81,6 +90,7 @@ export default function Customers() {
     setQ('')
     setFilter('all')
     setGroup('all')
+    setDateFilter(null)
   }
 
   const header = (
@@ -88,6 +98,7 @@ export default function Customers() {
       <SearchBar value={q} onChangeText={setQ} placeholder="Search name, mobile, account or area" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -sp[4], marginTop: sp[3] }} contentContainerStyle={{ gap: sp[2], paddingHorizontal: sp[4], paddingVertical: 2 }}>
         <Chip icon="layers" label={group === 'all' ? 'All groups' : group} active={group !== 'all'} trailing="chevD" onPress={pickGroup} />
+        <Chip icon="calendar" label={dateFilterLabel(dateFilter)} active={!!dateFilter} trailing="chevD" onPress={() => setPickingDate(true)} />
         {FILTERS.map(([k, l]) => (
           <Chip key={k} label={l} count={counts[k]} active={filter === k} onPress={() => setFilter(k)} />
         ))}
@@ -136,6 +147,7 @@ export default function Customers() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} colors={[c.primary]} />}
         />
       )}
+      <DateFilterSheet visible={pickingDate} value={dateFilter} dueDates={dueDates} onClose={() => setPickingDate(false)} onApply={setDateFilter} />
       <CollectSheet member={collecting} visible={!!collecting} onClose={() => setCollecting(null)} />
     </View>
   )
