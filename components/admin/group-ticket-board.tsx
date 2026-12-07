@@ -8,7 +8,7 @@ import {
   Plus,
   Ticket as TicketIcon,
   UserMinus,
-  UserRound,
+  Pencil,
 } from "lucide-react"
 
 import AssignTicketModal, { type RouteOption } from "./assign-ticket-modal"
@@ -241,9 +241,9 @@ export default function GroupTicketBoard({
                         {busy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
-                          <UserRound className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" />
                         )}
-                        Change
+                        Edit
                       </Button>
                       <Button
                         variant="ghost"
@@ -296,7 +296,7 @@ export default function GroupTicketBoard({
             : (() => {
                 const seat = tickets.find((t) => t.ticketNo === assigning)
                 return {
-                  applicantId: seat?.applicant?.id ?? null,
+                  applicant: seat?.applicant ?? null,
                   routeId: seat?.route?.id ?? null,
                   collectionType: seat?.collectionType ?? "monthly",
                 }

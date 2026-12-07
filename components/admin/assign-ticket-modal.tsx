@@ -30,6 +30,9 @@ export type PickableApplicant = {
   status: string
 }
 
+/** The fields the selected-applicant card needs; a seated member has no more. */
+type SelectedApplicant = Pick<PickableApplicant, "id" | "code" | "name" | "mobile" | "area">
+
 export type RouteOption = {
   id: number
   code: string
@@ -83,11 +86,16 @@ export default function AssignTicketModal({
   groupId: number
   branch: string
   routes: RouteOption[]
-  /** Pre-selects when reassigning an occupied seat. */
-  current: { applicantId: number | null; routeId: number | null; collectionType: string } | null
+  /** Pre-fills the form when editing an occupied seat. */
+  current: {
+    applicant: SelectedApplicant | null
+    routeId: number | null
+    collectionType: string
+  } | null
   onClose: () => void
+  /** applicantId is left out when an edit keeps the same member. */
   onAssign: (input: {
-    applicantId: number
+    applicantId?: number
     routeId: number | null
     collectionType: string
   }) => Promise<string | null>
@@ -95,7 +103,7 @@ export default function AssignTicketModal({
   const [query, setQuery] = useState("")
   const [applicants, setApplicants] = useState<PickableApplicant[]>([])
   const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState<PickableApplicant | null>(null)
+  const [selected, setSelected] = useState<SelectedApplicant | null>(null)
   const [routeId, setRouteId] = useState("")
   const [collectionType, setCollectionType] = useState("monthly")
   const [error, setError] = useState("")
@@ -106,7 +114,7 @@ export default function AssignTicketModal({
   if (open && ticketNo !== null && loadedFor !== ticketNo) {
     setLoadedFor(ticketNo)
     setQuery("")
-    setSelected(null)
+    setSelected(current?.applicant ?? null)
     setError("")
     setRouteId(current?.routeId ? String(current.routeId) : "")
     setCollectionType(current?.collectionType ?? "monthly")
@@ -137,13 +145,23 @@ export default function AssignTicketModal({
 
   const route = routes.find((r) => String(r.id) === routeId) ?? null
 
+  const original = current?.applicant ?? null
+  const editing = original !== null
+  const sameApplicant = editing && selected?.id === original.id
+  const unchanged =
+    sameApplicant &&
+    routeId === (current?.routeId ? String(current.routeId) : "") &&
+    collectionType === (current?.collectionType ?? "monthly")
+
   async function handleAssign() {
     if (!selected) return
     setSaving(true)
     setError("")
 
+    // Re-sending the same member would restamp the seat's assigned date, so an
+    // edit that keeps them only sends the route and collection type.
     const problem = await onAssign({
-      applicantId: selected.id,
+      ...(sameApplicant ? {} : { applicantId: selected.id }),
       routeId: routeId ? Number(routeId) : null,
       collectionType,
     })
@@ -160,21 +178,23 @@ export default function AssignTicketModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Assign member to ticket"
+      title={editing ? `Edit ticket ${ticketNo ?? ""}` : "Assign member to ticket"}
       description={
         ticketNo === null
           ? undefined
-          : `Seating a member on ticket ${ticketNo} of this group.`
+          : editing
+            ? `Change the member, route or collection type on ticket ${ticketNo}.`
+            : `Seating a member on ticket ${ticketNo} of this group.`
       }
-      size="md"
+      size="lg"
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={handleAssign} disabled={!selected || saving}>
+          <Button onClick={handleAssign} disabled={!selected || saving || unchanged}>
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Assign member
+            {editing ? "Save changes" : "Assign member"}
           </Button>
         </>
       }
@@ -200,8 +220,9 @@ export default function AssignTicketModal({
                 {selected.name.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-brand-soft-foreground">
-                  {selected.name}
+                <span className="flex items-center gap-1.5 text-sm font-medium text-brand-soft-foreground">
+                  <span className="truncate">{selected.name}</span>
+                  {sameApplicant && <Badge tone="brand">Current</Badge>}
                 </span>
                 <span className="tnum block truncate text-xs text-brand-soft-foreground/80">
                   {selected.code} · {selected.mobile}
@@ -214,6 +235,16 @@ export default function AssignTicketModal({
             </div>
           ) : (
             <>
+              {original && (
+                <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="truncate">
+                    Replacing <span className="font-medium text-foreground">{original.name}</span>
+                  </span>
+                  <Button variant="ghost" size="xs" onClick={() => setSelected(original)}>
+                    Keep current
+                  </Button>
+                </p>
+              )}
               <SearchInput
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -221,7 +252,7 @@ export default function AssignTicketModal({
                 autoFocus
               />
 
-              <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1">
+              <div className="max-h-80 space-y-1 overflow-y-auto rounded-lg border border-border bg-surface-2 p-1">
                 {loading && applicants.length === 0 ? (
                   <p className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
