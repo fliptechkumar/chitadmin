@@ -3,18 +3,22 @@
 import { useEffect, useMemo, useState } from "react"
 import {
   AlertTriangle,
+  ArrowLeft,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
   Calculator,
   ClipboardPaste,
   Loader2,
+  Pencil,
+  Plus,
   RotateCcw,
   Save,
   Undo2,
   X,
 } from "lucide-react"
 
+import Modal from "./modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -32,6 +36,7 @@ import {
   type ChitIntervalConfig,
   type IntervalErrors,
   type IntervalStatus,
+  type SavedInterval,
   type SchemeOption,
 } from "@/lib/chit-interval"
 import { inr } from "@/lib/format"
@@ -67,8 +72,16 @@ function toDraft(c: ChitIntervalConfig): Draft {
   }
 }
 
-export default function ChitIntervalEditor({ schemes: initialSchemes }: { schemes: SchemeOption[] }) {
+export default function ChitIntervalEditor({
+  schemes: initialSchemes,
+  intervals: initialIntervals,
+}: {
+  schemes: SchemeOption[]
+  intervals: SavedInterval[]
+}) {
   const [schemes, setSchemes] = useState(initialSchemes)
+  const [intervals, setIntervals] = useState(initialIntervals)
+  const [creating, setCreating] = useState(false)
   const [scheme, setScheme] = useState("")
   const [config, setConfig] = useState<ChitIntervalConfig | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -105,13 +118,15 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
     [schemes]
   )
 
-  async function load(nextScheme: string, months?: number) {
+  async function load(nextScheme: string, months?: number, chitValue?: number) {
     setLoading(true)
     setErrors(NO_ERRORS)
     setMessage(null)
     try {
       const params = new URLSearchParams({ scheme: nextScheme })
       if (months) params.set("months", String(months))
+      // Lets a scheme that no group uses yet still be drafted.
+      if (chitValue) params.set("chitValue", String(chitValue))
       const response = await fetch(`/api/chit-intervals?${params}`)
       // A crashed request can come back empty; read it without throwing.
       const body = await response.json().catch(() => null)
@@ -125,12 +140,53 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
     }
   }
 
+  /** Opens one schedule for editing, saved or not. */
+  function openSchedule(nextScheme: string, months: number, chitValue: number) {
+    if (dirty && !window.confirm("You have unsaved changes. Discard them?")) return false
+    setScheme(nextScheme)
+    void load(nextScheme, months, chitValue)
+    return true
+  }
+
+  /** Back to the list of schedules. */
+  function closeEditor() {
+    if (dirty && !window.confirm("You have unsaved changes. Discard them?")) return
+    setScheme("")
+    setConfig(null)
+    setDraft(null)
+    setErrors(NO_ERRORS)
+  }
+
+  function createSchedule(input: { scheme: string; chitValue: number; months: number }) {
+    const existing = intervals.find((i) => i.scheme === input.scheme && i.months === input.months)
+    // Known schemes are listed in the picker; a brand-new one is added so the
+    // picker can show it while it is drafted.
+    if (!schemes.some((s) => s.scheme === input.scheme)) {
+      setSchemes((list) =>
+        [...list, { ...input, groups: 0, configured: [] }].sort(
+          (a, b) => a.chitValue - b.chitValue || a.months - b.months
+        )
+      )
+    }
+    if (!openSchedule(input.scheme, input.months, input.chitValue)) return
+    setCreating(false)
+    if (existing) {
+      // load() clears messages first; show this once it has started.
+      setTimeout(() =>
+        setMessage({
+          tone: "success",
+          text: `A ${input.months}-month schedule for ${input.scheme} already exists — opened it for editing.`,
+        })
+      )
+    }
+  }
+
   function pickScheme(value: string) {
     if (value === scheme) return
     if (dirty && !window.confirm("You have unsaved changes. Discard them?")) return
     setScheme(value)
     const option = schemes.find((s) => s.scheme === value)
-    if (option) void load(value, option.months)
+    if (option) void load(value, option.months, option.chitValue)
   }
 
   /** A new duration is a different schedule: load it if saved, else start one. */
@@ -144,7 +200,7 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
       setDraft({ ...draft })
       return
     }
-    void load(scheme, months)
+    void load(scheme, months, config.chitValue)
   }
 
   function setRow(index: number, patch: Partial<DraftRow>) {
@@ -248,6 +304,22 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
             : s
         )
       )
+      const saved: SavedInterval = {
+        id: fresh.id!,
+        scheme: fresh.scheme,
+        chitValue: fresh.chitValue,
+        months: fresh.months,
+        status: fresh.status,
+        updatedAt: fresh.updatedAt!,
+        updatedBy: fresh.updatedBy,
+      }
+      setIntervals((list) =>
+        list.some((i) => i.id === saved.id)
+          ? list.map((i) => (i.id === saved.id ? saved : i))
+          : [...list, saved].sort(
+              (a, b) => a.chitValue - b.chitValue || a.scheme.localeCompare(b.scheme) || a.months - b.months
+            )
+      )
       setMessage({ tone: "success", text: `Saved the ${fresh.months}-month schedule for ${fresh.scheme}.` })
     } catch (e) {
       setMessage({ tone: "error", text: e instanceof Error ? e.message : "Could not save the schedule." })
@@ -284,12 +356,23 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-soft-foreground">
           <CalendarClock className="h-5 w-5" />
         </span>
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold tracking-tight">Chit interval</h2>
           <p className="text-sm text-muted-foreground">
             Set what every member pays each month of a scheme. Customer records use this schedule.
           </p>
         </div>
+        {config ? (
+          <Button variant="outline" size="sm" onClick={closeEditor}>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All intervals
+          </Button>
+        ) : (
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            New interval
+          </Button>
+        )}
       </div>
 
       {message && (
@@ -398,7 +481,18 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
           ))}
         </Card>
       ) : !draft || !config || !totals ? (
-        <SchemeGrid schemes={schemes} onPick={pickScheme} />
+        <>
+          <SavedList
+            intervals={intervals}
+            schemes={schemes}
+            onEdit={(i) => openSchedule(i.scheme, i.months, i.chitValue)}
+            onCreate={() => setCreating(true)}
+          />
+          <SchemeGrid
+            schemes={schemes.filter((s) => !s.configured.includes(s.months))}
+            onPick={pickScheme}
+          />
+        </>
       ) : (
         <>
           {/* Summary */}
@@ -562,11 +656,226 @@ export default function ChitIntervalEditor({ schemes: initialSchemes }: { scheme
           </div>
         </>
       )}
+
+      <CreateIntervalModal
+        open={creating}
+        schemes={schemes}
+        onClose={() => setCreating(false)}
+        onCreate={createSchedule}
+      />
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
+
+/** Saved schedules, each one a click from the editor. */
+function SavedList({
+  intervals,
+  schemes,
+  onEdit,
+  onCreate,
+}: {
+  intervals: SavedInterval[]
+  schemes: SchemeOption[]
+  onEdit: (interval: SavedInterval) => void
+  onCreate: () => void
+}) {
+  return (
+    <Card className="reveal overflow-hidden" style={{ "--i": 2 } as React.CSSProperties}>
+      <CardHeader>
+        <div>
+          <CardTitle>Saved intervals</CardTitle>
+          <CardDescription>
+            {intervals.length
+              ? `${intervals.length} schedule${intervals.length === 1 ? "" : "s"} set up`
+              : "No schedules saved yet"}
+          </CardDescription>
+        </div>
+      </CardHeader>
+      {intervals.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 px-5 pb-8 pt-2 text-center text-sm text-muted-foreground">
+          Create a schedule, or pick a scheme below to start from its groups.
+          <Button size="sm" variant="outline" onClick={onCreate}>
+            <Plus className="h-3.5 w-3.5" />
+            New interval
+          </Button>
+        </div>
+      ) : (
+        <TableWrap>
+          <Table className="min-w-[680px]">
+            <THead>
+              <tr>
+                <TH>Scheme</TH>
+                <TH className="text-right">Chit amount</TH>
+                <TH className="text-right">Duration</TH>
+                <TH className="text-right">Groups</TH>
+                <TH>Status</TH>
+                <TH>Last saved</TH>
+                <TH className="w-20" />
+              </tr>
+            </THead>
+            <TBody>
+              {intervals.map((i, index) => {
+                const option = schemes.find((s) => s.scheme === i.scheme)
+                // Groups are counted per scheme; only the matching duration uses this schedule.
+                const inUse = option && option.months === i.months ? option.groups : 0
+                return (
+                  <TR key={i.id} index={Math.min(index, 14)}>
+                    <TD className="font-semibold text-foreground">{i.scheme}</TD>
+                    <TD className="tnum text-right">{inr(i.chitValue)}</TD>
+                    <TD className="tnum text-right">{i.months} months</TD>
+                    <TD className="tnum text-right">{inUse}</TD>
+                    <TD>
+                      <Badge tone={i.status === "active" ? "success" : "neutral"}>{i.status}</Badge>
+                    </TD>
+                    <TD className="whitespace-nowrap text-xs text-muted-foreground">
+                      {new Date(i.updatedAt).toLocaleDateString("en-IN")}
+                      {i.updatedBy ? ` · ${i.updatedBy}` : ""}
+                    </TD>
+                    <TD className="text-right">
+                      <Button variant="outline" size="xs" onClick={() => onEdit(i)}>
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </Button>
+                    </TD>
+                  </TR>
+                )
+              })}
+            </TBody>
+          </Table>
+        </TableWrap>
+      )}
+    </Card>
+  )
+}
+
+/** Scheme code, chit amount and duration: enough to draft a schedule. */
+function CreateIntervalModal({
+  open,
+  schemes,
+  onClose,
+  onCreate,
+}: {
+  open: boolean
+  schemes: SchemeOption[]
+  onClose: () => void
+  onCreate: (input: { scheme: string; chitValue: number; months: number }) => void
+}) {
+  const [scheme, setScheme] = useState("")
+  const [chitValue, setChitValue] = useState("")
+  const [months, setMonths] = useState("")
+  const [errors, setErrors] = useState<Partial<Record<"scheme" | "chitValue" | "months", string>>>({})
+  const [wasOpen, setWasOpen] = useState(false)
+
+  // Fresh form per opening, derived during render so the first paint is clean.
+  if (open && !wasOpen) {
+    setWasOpen(true)
+    setScheme("")
+    setChitValue("")
+    setMonths("")
+    setErrors({})
+  }
+  if (!open && wasOpen) setWasOpen(false)
+
+  const known = schemes.find((s) => s.scheme.toLowerCase() === scheme.trim().toLowerCase())
+
+  function changeScheme(value: string) {
+    setScheme(value)
+    const match = schemes.find((s) => s.scheme.toLowerCase() === value.trim().toLowerCase())
+    // An existing scheme's amount is fixed by its groups; fill it in.
+    if (match) {
+      setChitValue(String(match.chitValue))
+      if (!months) setMonths(String(match.months))
+    }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    const next: typeof errors = {}
+    const code = (known?.scheme ?? scheme).trim()
+    const value = Number(chitValue)
+    const duration = Number(months)
+    if (!code) next.scheme = "Enter a scheme code, e.g. 5L-25"
+    else if (code.length > 40) next.scheme = "Keep the code under 40 characters"
+    if (!Number.isInteger(value) || value < 1000 || value > 100_000_000)
+      next.chitValue = "Whole amount of at least ₹1,000"
+    if (!Number.isInteger(duration) || duration < 2 || duration > 120)
+      next.months = "Between 2 and 120 months"
+    setErrors(next)
+    if (Object.keys(next).length) return
+    onCreate({ scheme: code, chitValue: value, months: duration })
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="New chit interval"
+      description="Start a month-by-month schedule. You fill in the instalments next."
+      size="md"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="new-interval-form">
+            Continue
+          </Button>
+        </>
+      }
+    >
+      <form id="new-interval-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <Field label="Scheme code" className="sm:col-span-2" error={errors.scheme}>
+          <Input
+            value={scheme}
+            onChange={(e) => changeScheme(e.target.value)}
+            list="interval-scheme-codes"
+            placeholder="e.g. 5L-25"
+            autoFocus
+            maxLength={40}
+          />
+          <datalist id="interval-scheme-codes">
+            {schemes.map((s) => (
+              <option key={s.scheme} value={s.scheme} />
+            ))}
+          </datalist>
+          {known && !errors.scheme && (
+            <p className="text-2xs text-muted-foreground">
+              Existing scheme · {known.groups} group{known.groups === 1 ? "" : "s"}
+              {known.configured.length ? ` · saved for ${known.configured.join(", ")} months` : ""}
+            </p>
+          )}
+        </Field>
+        <Field label="Chit amount (₹)" error={errors.chitValue}>
+          <Input
+            inputMode="numeric"
+            className="tnum"
+            value={chitValue}
+            onChange={(e) => setChitValue(digits(e.target.value))}
+            placeholder="500000"
+            disabled={Boolean(known && known.groups > 0)}
+          />
+        </Field>
+        <Field label="Duration (months)" error={errors.months}>
+          <Input
+            inputMode="numeric"
+            className="tnum"
+            value={months}
+            onChange={(e) => setMonths(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
+            placeholder="20"
+          />
+        </Field>
+        {Number(chitValue) > 0 && Number(months) > 1 && (
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Monthly share {inr(shareOf(Number(chitValue), Number(months)))} — every month starts at
+            this, with month 1 for registration.
+          </p>
+        )}
+      </form>
+    </Modal>
+  )
+}
 
 function Field({
   label,

@@ -5,6 +5,7 @@ import {
   blankRows,
   type ChitIntervalConfig,
   type IntervalInput,
+  type SavedInterval,
   type SchemeOption,
 } from "@/lib/chit-interval"
 
@@ -15,7 +16,7 @@ export async function listSchemes(): Promise<SchemeOption[]> {
       by: ["percentage", "amount", "totalTickets"],
       _count: { _all: true },
     }),
-    prisma.chitInterval.findMany({ select: { scheme: true, months: true } }),
+    prisma.chitInterval.findMany({ select: { scheme: true, months: true, chitValue: true } }),
   ])
 
   const byScheme = new Map<string, SchemeOption & { tally: Map<number, number> }>()
@@ -28,6 +29,19 @@ export async function listSchemes(): Promise<SchemeOption[]> {
     byScheme.set(g.percentage, entry)
   }
 
+  // A scheme can be set up before any group runs on it; list those too.
+  for (const i of intervals) {
+    if (byScheme.has(i.scheme)) continue
+    byScheme.set(i.scheme, {
+      scheme: i.scheme,
+      chitValue: i.chitValue,
+      months: i.months,
+      groups: 0,
+      configured: [],
+      tally: new Map([[i.months, 0]]),
+    })
+  }
+
   return [...byScheme.values()]
     .map(({ tally, ...s }) => ({
       ...s,
@@ -37,11 +51,41 @@ export async function listSchemes(): Promise<SchemeOption[]> {
     .sort((a, b) => a.chitValue - b.chitValue || a.months - b.months)
 }
 
+/** Every saved schedule, for the list on the Chit interval page. */
+export async function listIntervals(): Promise<SavedInterval[]> {
+  const rows = await prisma.chitInterval.findMany({
+    select: {
+      id: true,
+      scheme: true,
+      chitValue: true,
+      months: true,
+      status: true,
+      updatedAt: true,
+      updatedBy: { select: { name: true } },
+    },
+    orderBy: [{ chitValue: "asc" }, { scheme: "asc" }, { months: "asc" }],
+  })
+  return rows.map((r) => ({
+    id: r.id,
+    scheme: r.scheme,
+    chitValue: r.chitValue,
+    months: r.months,
+    status: r.status,
+    updatedAt: r.updatedAt.toISOString(),
+    updatedBy: r.updatedBy?.name ?? null,
+  }))
+}
+
 /**
- * The saved schedule for a scheme and duration, or a fresh draft built from
- * the scheme's groups when none has been saved yet.
+ * The saved schedule for a scheme and duration, or a fresh draft when none
+ * has been saved yet. The draft takes its chit amount from the scheme's
+ * groups or, for a scheme no group uses yet, from `chitValue`.
  */
-export async function getInterval(scheme: string, months?: number): Promise<ChitIntervalConfig | null> {
+export async function getInterval(
+  scheme: string,
+  months?: number,
+  chitValue?: number
+): Promise<ChitIntervalConfig | null> {
   const groups = await prisma.chitGroup.findMany({
     where: { percentage: scheme },
     select: { amount: true, totalTickets: true },
@@ -67,19 +111,19 @@ export async function getInterval(scheme: string, months?: number): Promise<Chit
     }
   }
 
-  if (groups.length === 0) return null
+  if (groups.length === 0 && !(chitValue && months)) return null
 
-  const chitValue = groups[0].amount
+  const value = groups[0]?.amount ?? chitValue!
   const duration = months ?? groups[0].totalTickets
 
   return {
     id: null,
     scheme,
-    chitValue,
+    chitValue: value,
     months: duration,
     status: "active",
     notes: "",
-    rows: blankRows(chitValue, duration),
+    rows: blankRows(value, duration),
     updatedAt: null,
     updatedBy: null,
   }

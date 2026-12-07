@@ -56,6 +56,17 @@ export type SchemeOption = {
   configured: number[]
 }
 
+/** A saved schedule, as the list on the Chit interval page shows it. */
+export type SavedInterval = {
+  id: number
+  scheme: string
+  chitValue: number
+  months: number
+  status: IntervalStatus
+  updatedAt: string
+  updatedBy: string | null
+}
+
 export const shareOf = (chitValue: number, months: number) =>
   months > 0 ? Math.round(chitValue / months) : 0
 
