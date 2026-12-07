@@ -4,6 +4,11 @@ import AuthLayout from "@/components/auth/auth-layout"
 import LoginForm from "@/components/auth/login-form"
 import { getCompany } from "@/lib/company"
 
+export async function generateMetadata() {
+  const company = await getCompany()
+  return { title: company.name ? `Sign in · ${company.name}` : "Sign in" }
+}
+
 /**
  * Server component so the sign-in screen carries the company's own branding
  * before anyone has authenticated. The form itself is a client component.

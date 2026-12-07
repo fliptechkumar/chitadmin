@@ -4,6 +4,8 @@ import { loadUserManagement } from "@/lib/users-server"
 
 import SettingsView from "./settings-view"
 
+export const metadata = { title: "Settings" }
+
 // The user management section lists live accounts, so never serve a cached copy.
 export const dynamic = "force-dynamic"
 

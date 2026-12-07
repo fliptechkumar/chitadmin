@@ -114,6 +114,11 @@ const FEATURES = [
   },
 ]
 
+export async function generateMetadata() {
+  const company = await getCompany()
+  return { title: company.name || "Chit funds" }
+}
+
 export default async function Page() {
   const [company, plans, branches, cookieStore] = await Promise.all([
     getCompany(),

@@ -1,10 +1,11 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUpDown,
   BadgeCheck,
+  Check,
   FileCheck2,
   FileClock,
   Hourglass,
@@ -207,6 +208,8 @@ export default function ApplicantsTable({
   const [busyId, setBusyId] = useState<number | null>(null)
   const [error, setError] = useState("")
   const [assigning, setAssigning] = useState<ApplicantRow | null>(null)
+  const [staffSearch, setStaffSearch] = useState("")
+  const staffSearchRef = useRef<HTMLInputElement>(null)
   const [deleting, setDeleting] = useState<ApplicantRow | null>(null)
 
   const hasFilters = Boolean(search || statusFilter || branchFilter)
@@ -332,6 +335,29 @@ export default function ApplicantsTable({
   const assignableEmployees = assigning
     ? employees.filter((employee) => employee.branch === assigning.branch)
     : []
+
+  const staffQuery = staffSearch.trim().toLowerCase()
+  const matchingEmployees = staffQuery
+    ? assignableEmployees.filter((employee) =>
+        employee.name.toLowerCase().includes(staffQuery)
+      )
+    : assignableEmployees
+
+  function closeAssign() {
+    setAssigning(null)
+    setStaffSearch("")
+  }
+
+  function assignTo(employeeId: number | null) {
+    if (assigning) void patch(assigning.id, { assignedToId: employeeId })
+    closeAssign()
+  }
+
+  // The modal focuses its own panel on open; move focus on to the search box
+  // (this effect runs after the modal's) so staff can start typing at once.
+  useEffect(() => {
+    if (assigning) staffSearchRef.current?.focus()
+  }, [assigning])
 
   return (
     <div className="space-y-4">
@@ -703,66 +729,78 @@ export default function ApplicantsTable({
 
       <Modal
         open={Boolean(assigning)}
-        onClose={() => setAssigning(null)}
+        onClose={closeAssign}
         title="Assign applicant"
         description={
           assigning
-            ? `Choose the staff member handling ${assigning.firstName} ${assigning.lastName}.`
+            ? `Choose the staff member handling ${assigning.firstName} ${assigning.lastName} · ${assigning.branch} branch.`
             : undefined
         }
-        size="sm"
+        size="lg"
+        footer={
+          assigning?.assignedTo ? (
+            <Button variant="outline" onClick={() => assignTo(null)}>
+              Unassign {assigning.assignedTo.name}
+            </Button>
+          ) : undefined
+        }
       >
         {assignableEmployees.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No staff are recorded in the {assigning?.branch} branch yet.
           </p>
         ) : (
-          <ul className="space-y-1">
-            {assigning?.assignedTo && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void patch(assigning.id, { assignedToId: null })
-                    setAssigning(null)
-                  }}
-                  className="press w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-danger-soft"
-                >
-                  Unassign
-                </button>
-              </li>
+          <div className="space-y-3">
+            <SearchInput
+              ref={staffSearchRef}
+              value={staffSearch}
+              onChange={(e) => setStaffSearch(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter picks the only remaining match.
+                if (e.key === "Enter" && matchingEmployees.length === 1) {
+                  e.preventDefault()
+                  assignTo(matchingEmployees[0].id)
+                }
+              }}
+              placeholder={`Search ${assignableEmployees.length} staff by name…`}
+              aria-label="Search staff"
+            />
+
+            {matchingEmployees.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No staff match “{staffSearch.trim()}”.
+              </p>
+            ) : (
+              <ul className="grid max-h-[50svh] gap-1 overflow-y-auto sm:grid-cols-2">
+                {matchingEmployees.map((employee) => {
+                  const selected = assigning?.assignedTo?.id === employee.id
+                  return (
+                    <li key={employee.id}>
+                      <button
+                        type="button"
+                        onClick={() => assignTo(employee.id)}
+                        className={cn(
+                          "press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted",
+                          selected && "bg-brand-soft text-brand-soft-foreground"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold uppercase",
+                            avatarTone(employee.name)
+                          )}
+                        >
+                          {employee.name.slice(0, 1)}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{employee.name}</span>
+                        {selected && <Check className="h-4 w-4 shrink-0" />}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
-            {assignableEmployees.map((employee) => {
-              const selected = assigning?.assignedTo?.id === employee.id
-              return (
-                <li key={employee.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (assigning) {
-                        void patch(assigning.id, { assignedToId: employee.id })
-                      }
-                      setAssigning(null)
-                    }}
-                    className={cn(
-                      "press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted",
-                      selected && "bg-brand-soft text-brand-soft-foreground"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold uppercase",
-                        avatarTone(employee.name)
-                      )}
-                    >
-                      {employee.name.slice(0, 1)}
-                    </span>
-                    {employee.name}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          </div>
         )}
       </Modal>
 

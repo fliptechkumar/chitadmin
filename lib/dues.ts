@@ -44,8 +44,17 @@ export type DuesPosition = {
   started: boolean
 }
 
-/** A Date as the calendar day it falls on for the branches, yyyy-mm-dd. */
-const istDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+/** IST is a fixed UTC+05:30 with no daylight saving. */
+const IST_OFFSET_MS = 330 * 60 * 1000
+
+/**
+ * A Date as the calendar day it falls on for the branches, yyyy-mm-dd.
+ *
+ * Plain offset arithmetic rather than toLocaleDateString: the register runs
+ * this for every instalment of every member (tens of thousands of calls), and
+ * the Intl path made the dues API take seconds.
+ */
+const istDay = (d: Date) => new Date(d.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10)
 
 /**
  * Reduces a member's whole schedule to the row the register shows.
@@ -74,7 +83,9 @@ export function positionFor(dues: DueRow[], today = new Date()): DuesPosition {
   }
 
   const todayDay = istDay(today)
-  const dayOf = (d: DueRow) => istDay(new Date(d.dueDate))
+  // Each due date is converted once, not once per check below.
+  const days = new Map(ordered.map((d) => [d, istDay(new Date(d.dueDate))]))
+  const dayOf = (d: DueRow) => days.get(d)!
   const short = (d: DueRow) => d.amountPaid < d.amountDue
 
   // Months whose instalment falls in this calendar month or earlier.
