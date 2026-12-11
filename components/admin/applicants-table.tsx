@@ -10,6 +10,7 @@ import {
   FileClock,
   Hourglass,
   Loader2,
+  Lock,
   Pencil,
   Ticket,
   Trash2,
@@ -657,25 +658,43 @@ export default function ApplicantsTable({
 
                         <TD>
                           {/* Status is the main workflow action, so it is an
-                              inline control rather than a read-only chip. */}
-                          <div className="relative inline-flex items-center">
-                            <Badge tone={STATUS_TONE[row.status]} dot size="md">
-                              {row.status}
-                            </Badge>
-                            <select
-                              aria-label={`Change status for ${name}`}
-                              value={row.status}
-                              disabled={busy}
-                              onChange={(e) => patch(row.id, { status: e.target.value })}
-                              className="absolute inset-0 cursor-pointer opacity-0"
+                              inline control rather than a read-only chip —
+                              except once allocated: that follows the seat, and
+                              is undone by clearing the seat, not from here. */}
+                          {row.status === "allocated" && row.tickets.length > 0 ? (
+                            <span
+                              className="inline-flex items-center gap-1"
+                              title="Allocated to a seat. Clear the seat in its chit group to change the status."
                             >
-                              {STATUSES.map((status) => (
-                                <option key={status} value={status}>
-                                  {status}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                              <Badge tone={STATUS_TONE[row.status]} dot size="md">
+                                {row.status}
+                              </Badge>
+                              <Lock className="h-3 w-3 text-muted-foreground" aria-label="Status locked" />
+                            </span>
+                          ) : (
+                            <div className="relative inline-flex items-center">
+                              <Badge tone={STATUS_TONE[row.status]} dot size="md">
+                                {row.status}
+                              </Badge>
+                              <select
+                                aria-label={`Change status for ${name}`}
+                                value={row.status}
+                                disabled={busy}
+                                onChange={(e) => patch(row.id, { status: e.target.value })}
+                                className="absolute inset-0 cursor-pointer opacity-0"
+                              >
+                                {/* Allocated comes only from seating someone; it
+                                    is listed just to show a stale value. */}
+                                {STATUSES.filter((s) => s !== "allocated" || row.status === "allocated").map(
+                                  (status) => (
+                                    <option key={status} value={status}>
+                                      {status}
+                                    </option>
+                                  )
+                                )}
+                              </select>
+                            </div>
+                          )}
                         </TD>
 
                         <TD>

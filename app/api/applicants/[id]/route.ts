@@ -30,7 +30,7 @@ export async function PATCH(request: Request, { params }: Context) {
 
   const existing = await prisma.applicant.findUnique({
     where: { id },
-    select: { branch: true },
+    select: { branch: true, status: true, _count: { select: { tickets: true } } },
   })
   if (!existing) return notFound()
 
@@ -49,7 +49,25 @@ export async function PATCH(request: Request, { params }: Context) {
     if (!STATUSES.includes(body.status as ApplicantStatus)) {
       return NextResponse.json({ errors: { status: "Unknown status" } }, { status: 400 })
     }
-    data.status = body.status as ApplicantStatus
+    const next = body.status as ApplicantStatus
+
+    // Allocation follows the seat: it is set by seating someone in a chit
+    // group and undone by clearing that seat, never picked by hand.
+    if (next !== existing.status) {
+      if (existing.status === "allocated" && existing._count.tickets > 0) {
+        return NextResponse.json(
+          { errors: { status: "Allocated to a seat — clear the seat in its chit group to change this" } },
+          { status: 409 }
+        )
+      }
+      if (next === "allocated") {
+        return NextResponse.json(
+          { errors: { status: "Allocate by seating the applicant in a chit group" } },
+          { status: 400 }
+        )
+      }
+    }
+    data.status = next
   }
 
   if (body?.assignedToId !== undefined) {
