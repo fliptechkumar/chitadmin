@@ -4,6 +4,7 @@ import { ArrowLeft, UserPlus } from "lucide-react"
 import ApplicantForm from "@/components/admin/applicant-form"
 import { Button } from "@/components/ui/button"
 import { requireRole } from "@/lib/auth-server"
+import { chitValueOptions } from "@/lib/chit-value-options"
 import { prisma } from "@/lib/prisma"
 
 export const metadata = { title: "Add applicant" }
@@ -14,11 +15,14 @@ export default async function NewApplicantPage() {
   const user = await requireRole(["SUPER_ADMIN", "CHIT_ADMIN"])
 
   // Branches come from the groups that exist; a Chit Admin only sees their own.
-  const branchRows = await prisma.chitGroup.findMany({
-    distinct: ["branchName"],
-    select: { branchName: true },
-    orderBy: { branchName: "asc" },
-  })
+  const [branchRows, chitValues] = await Promise.all([
+    prisma.chitGroup.findMany({
+      distinct: ["branchName"],
+      select: { branchName: true },
+      orderBy: { branchName: "asc" },
+    }),
+    chitValueOptions(user),
+  ])
 
   const allBranches = branchRows.map((row) => row.branchName)
   const branches =
@@ -50,7 +54,7 @@ export default async function NewApplicantPage() {
         </Button>
       </div>
 
-      <ApplicantForm branches={branches} />
+      <ApplicantForm branches={branches} chitValues={chitValues} />
     </div>
   )
 }

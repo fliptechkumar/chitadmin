@@ -1,13 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   Briefcase,
   Check,
+  ChevronDown,
   CircleCheck,
   IdCard,
   Loader2,
@@ -15,7 +16,9 @@ import {
   Plus,
   Save,
   Trash2,
+  Undo2,
   UserRound,
+  UserRoundCheck,
   Users2,
 } from "lucide-react"
 
@@ -35,6 +38,7 @@ import {
   MARITAL_STATUSES,
   NOMINEE_RELATIONS,
   OCCUPATION_TYPES,
+  todayInputDate,
   validateAll,
   validateStep,
   type ApplicantDocumentDraft,
@@ -43,7 +47,283 @@ import {
   type ApplicantStep,
   type ValidationMode,
 } from "@/lib/applicant-schema"
+import type { ChitValueOption } from "@/lib/chit-value-options"
+import { inr, inrCompact } from "@/lib/format"
 import { cn } from "@/lib/utils"
+
+/** An existing customer the mobile lookup offers, as /api/applicants/lookup returns it. */
+type CustomerMatch = {
+  key: string
+  name: string
+  mobile: string
+  branch: string
+  area: string
+  codes: string[]
+  chitValues: number[]
+  draft: ApplicantDraft
+}
+
+/**
+ * Mobile number field that suggests existing customers as it is typed. Picking
+ * one hands their saved details to the form, so a customer joining another
+ * chit is not keyed in from scratch.
+ */
+function MobileLookup({
+  value,
+  onChange,
+  onPick,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onPick: (match: CustomerMatch) => void
+}) {
+  const [matches, setMatches] = useState<CustomerMatch[]>([])
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [active, setActive] = useState(0)
+  // Set after a pick so the filled-in number does not reopen the list.
+  const [picked, setPicked] = useState<string | null>(null)
+
+  useEffect(() => {
+    // Too short or just picked: nothing to fetch. Stale matches are hidden
+    // by `showList` below rather than cleared here.
+    if (value.length < 4 || picked === value) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      setLoading(true)
+      fetch(`/api/applicants/lookup?mobile=${value}`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : []))
+        .then((rows: CustomerMatch[]) => {
+          setMatches(rows)
+          setActive(0)
+          setOpen(true)
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false))
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [value, picked])
+
+  function pick(match: CustomerMatch) {
+    setPicked(match.mobile)
+    setOpen(false)
+    setMatches([])
+    onPick(match)
+  }
+
+  const showList = open && value.length >= 4 && picked !== value && matches.length > 0
+
+  return (
+    <div className="relative">
+      <Input
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => {
+          setPicked(null)
+          onChange(e.target.value)
+        }}
+        onFocus={() => matches.length && setOpen(true)}
+        // Delayed so a click on a suggestion lands before the list closes.
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (!showList) return
+          if (e.key === "ArrowDown") {
+            e.preventDefault()
+            setActive((i) => Math.min(i + 1, matches.length - 1))
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault()
+            setActive((i) => Math.max(i - 1, 0))
+          } else if (e.key === "Enter") {
+            e.preventDefault()
+            pick(matches[active])
+          } else if (e.key === "Escape") {
+            setOpen(false)
+          }
+        }}
+        placeholder="98765 43210"
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls="mobile-lookup-list"
+        aria-autocomplete="list"
+      />
+      {loading && (
+        <Loader2 className="absolute right-3 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />
+      )}
+
+      {showList && (
+        <div
+          id="mobile-lookup-list"
+          role="listbox"
+          className="animate-scale-in absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-border bg-popover shadow-lg sm:right-auto sm:w-[26rem]"
+        >
+          <p className="border-b border-border px-3 py-2 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Existing customers · pick one to copy their details
+          </p>
+          <ul className="max-h-72 overflow-y-auto p-1">
+            {matches.map((m, i) => (
+              <li key={m.key} role="option" aria-selected={i === active}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(m)}
+                  onMouseEnter={() => setActive(i)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
+                    i === active && "bg-muted"
+                  )}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold uppercase text-brand-soft-foreground">
+                    {m.name.slice(0, 1)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{m.name}</span>
+                    <span className="tnum block truncate text-xs text-muted-foreground">
+                      {m.mobile} · {m.area ? `${m.area}, ` : ""}
+                      {m.branch}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right text-2xs text-muted-foreground">
+                    <span className="block font-medium text-foreground">
+                      {m.codes.length} enrolment{m.codes.length === 1 ? "" : "s"}
+                    </span>
+                    {m.chitValues.length > 0 && (
+                      <span className="tnum block">
+                        {[...new Set(m.chitValues)].map((v) => inrCompact(v)).join(", ")}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Chit value: type any amount, or open the list of values the groups run at.
+ * Typing narrows the list, so "1" shows ₹1L, ₹10L and so on.
+ */
+function ChitValueInput({
+  value,
+  onChange,
+  options,
+}: {
+  value: string
+  onChange: (value: string) => void
+  options: ChitValueOption[]
+}) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+
+  // A value already picked shows the whole list again; a partly typed one filters it.
+  const exact = options.some((o) => String(o.amount) === value)
+  const shown = !value || exact ? options : options.filter((o) => String(o.amount).startsWith(value))
+  const showList = open && shown.length > 0
+
+  function choose(amount: number) {
+    onChange(String(amount))
+    setOpen(false)
+  }
+
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+        ₹
+      </span>
+      <Input
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value)
+          setActive(0)
+          setOpen(true)
+        }}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        // Delayed so a click on an option lands before the list closes.
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") {
+            e.preventDefault()
+            if (!open) setOpen(true)
+            else setActive((i) => Math.min(i + 1, shown.length - 1))
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault()
+            setActive((i) => Math.max(i - 1, 0))
+          } else if (e.key === "Enter" && showList) {
+            e.preventDefault()
+            choose(shown[Math.min(active, shown.length - 1)].amount)
+          } else if (e.key === "Escape") {
+            setOpen(false)
+          }
+        }}
+        placeholder="Select or type an amount"
+        className="pl-7 pr-9"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls="chit-value-list"
+        aria-autocomplete="list"
+        autoComplete="off"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Show chit values"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((o) => !o)}
+        className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+      >
+        <ChevronDown className={cn("h-4 w-4 transition-transform", showList && "rotate-180")} />
+      </button>
+
+      {value && !exact && Number(value) >= 1000 && (
+        <p className="mt-1 text-2xs text-muted-foreground">
+          {inr(Number(value))} · no group runs at this value yet
+        </p>
+      )}
+
+      {showList && (
+        <ul
+          id="chit-value-list"
+          role="listbox"
+          className="animate-scale-in absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+        >
+          {shown.map((o, i) => {
+            const selected = String(o.amount) === value
+            return (
+              <li key={o.amount} role="option" aria-selected={selected}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choose(o.amount)}
+                  onMouseEnter={() => setActive(i)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm",
+                    i === active && "bg-muted",
+                    selected && "font-semibold text-brand"
+                  )}
+                >
+                  <span className="tnum flex-1">{inr(o.amount)}</span>
+                  <span className="tnum text-xs text-muted-foreground">
+                    {inrCompact(o.amount)} · {o.groups} group{o.groups === 1 ? "" : "s"}
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5" />}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 const STEP_META: Record<
   ApplicantStep,
@@ -99,12 +379,15 @@ export default function ApplicantForm({
   branches,
   defaultBranch = "",
   applicant,
+  chitValues = [],
 }: {
   /** Branches this admin may file an applicant against. */
   branches: string[]
   defaultBranch?: string
   /** A saved applicant to edit; without it the form enrols a new one. */
   applicant?: { id: number; code: string; draft: ApplicantDraft }
+  /** Chit values the groups run at, for the chit value dropdown. */
+  chitValues?: ChitValueOption[]
 }) {
   const editing = Boolean(applicant)
   const mode: ValidationMode = editing ? "edit" : "create"
@@ -123,6 +406,22 @@ export default function ApplicantForm({
   const [saved, setSaved] = useState(false)
   const [savedCode, setSavedCode] = useState("")
   const [submitError, setSubmitError] = useState("")
+  // The customer whose details were copied in, and the draft before it, so
+  // the copy can be undone.
+  const [copiedFrom, setCopiedFrom] = useState<{ match: CustomerMatch; before: ApplicantDraft } | null>(null)
+
+  function copyCustomer(match: CustomerMatch) {
+    setCopiedFrom({ match, before: draft })
+    setDraft({
+      ...match.draft,
+      // A Chit Admin may only file into their own branches.
+      branch: branches.includes(match.draft.branch) ? match.draft.branch : draft.branch,
+      // This is a new enrolment: its chit value and sign date are its own.
+      chitValue: "",
+      signDate: todayInputDate(),
+    })
+    setErrors({})
+  }
 
   const topRef = useRef<HTMLDivElement>(null)
 
@@ -260,6 +559,7 @@ export default function ApplicantForm({
   function resetForm() {
     setDraft(emptyApplicant(defaultBranch || (branches.length === 1 ? branches[0] : "")))
     setErrors({})
+    setCopiedFrom(null)
     setVisited(new Set(["applicant"]))
     setStep("applicant")
     setSaved(false)
@@ -386,19 +686,48 @@ export default function ApplicantForm({
       <Card className="reveal p-5 sm:p-6" style={{ "--i": 2 } as React.CSSProperties}>
         {step === "applicant" && (
           <div className="space-y-4">
+            {copiedFrom && (
+              <div className="animate-scale-in flex flex-wrap items-center gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-sm text-brand-soft-foreground">
+                <UserRoundCheck className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  Details copied from <span className="font-semibold">{copiedFrom.match.name}</span>{" "}
+                  ({copiedFrom.match.codes.join(", ")}). Check them on each step and choose the
+                  chit value for this enrolment.
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setDraft(copiedFrom.before)
+                    setCopiedFrom(null)
+                  }}
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  Undo
+                </Button>
+              </div>
+            )}
             <Grid>
               <Field
                 label="Mobile number *"
                 error={errors.mobile}
                 hint="Used for reminders and OTP verification"
               >
-                <Input
-                  inputMode="numeric"
-                  value={draft.mobile}
-                  onChange={(e) => set("mobile", digitsOnly(e.target.value, 10))}
-                  placeholder="98765 43210"
-                  autoComplete="tel-national"
-                />
+                {editing ? (
+                  <Input
+                    inputMode="numeric"
+                    value={draft.mobile}
+                    onChange={(e) => set("mobile", digitsOnly(e.target.value, 10))}
+                    placeholder="98765 43210"
+                    autoComplete="tel-national"
+                  />
+                ) : (
+                  <MobileLookup
+                    value={draft.mobile}
+                    onChange={(v) => set("mobile", digitsOnly(v, 10))}
+                    onPick={copyCustomer}
+                  />
+                )}
               </Field>
 
               <Field label="Applicant ID" hint="Assigned automatically once saved">
@@ -432,18 +761,11 @@ export default function ApplicantForm({
                 error={errors.chitValue}
                 hint="The scheme value they are enrolling for"
               >
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                    ₹
-                  </span>
-                  <Input
-                    inputMode="numeric"
-                    value={draft.chitValue}
-                    onChange={(e) => set("chitValue", digitsOnly(e.target.value, 9))}
-                    placeholder="1,00,000"
-                    className="pl-7"
-                  />
-                </div>
+                <ChitValueInput
+                  value={draft.chitValue}
+                  onChange={(v) => set("chitValue", digitsOnly(v, 9))}
+                  options={chitValues}
+                />
               </Field>
 
               <Field label="First name *" error={errors.firstName}>

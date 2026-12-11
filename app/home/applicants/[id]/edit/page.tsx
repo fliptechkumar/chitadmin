@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 import { ArrowLeft, UserPen } from "lucide-react"
 
 import ApplicantForm from "@/components/admin/applicant-form"
+import { chitValueOptions } from "@/lib/chit-value-options"
 import { Button } from "@/components/ui/button"
 import { APPLICANT_EDIT_SELECT, applicantToDraft } from "@/lib/applicant-mapper"
 import { requireRole } from "@/lib/auth-server"
@@ -23,7 +24,7 @@ export default async function EditApplicantPage({
   const id = Number((await params).id)
   if (!Number.isInteger(id)) notFound()
 
-  const [applicant, branchRows] = await Promise.all([
+  const [applicant, branchRows, chitValues] = await Promise.all([
     prisma.applicant.findUnique({
       where: { id },
       select: { applicantCode: true, ...APPLICANT_EDIT_SELECT },
@@ -33,6 +34,7 @@ export default async function EditApplicantPage({
       select: { branchName: true },
       orderBy: { branchName: "asc" },
     }),
+    chitValueOptions(user),
   ])
 
   // Another branch's applicant is reported as missing rather than forbidden,
@@ -76,6 +78,7 @@ export default async function EditApplicantPage({
 
       <ApplicantForm
         branches={branches}
+        chitValues={chitValues}
         applicant={{ id, code: applicant.applicantCode, draft: applicantToDraft(applicant) }}
       />
     </div>
